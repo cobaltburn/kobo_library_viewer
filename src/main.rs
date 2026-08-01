@@ -2,14 +2,16 @@ use crate::downloader::Downloader;
 use tracing::Level;
 use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt};
 
+mod action;
 mod downloader;
 mod error;
 mod message;
 mod middleware;
 mod parse;
 mod request;
+mod screen;
+mod settings;
 mod user;
-mod view;
 
 fn main() -> iced::Result {
     let filter = Targets::new()
@@ -22,5 +24,5 @@ fn main() -> iced::Result {
 
     log::info!("logging enabled");
 
-    iced::application(Downloader::default(), Downloader::update, Downloader::view).run()
+    iced::application(Downloader::new, Downloader::update, Downloader::view).run()
 }

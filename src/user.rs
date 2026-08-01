@@ -1,16 +1,17 @@
 use crate::request::authentication::AuthPost;
 use base64::{Engine, engine::general_purpose};
+use serde::{Deserialize, Serialize};
 
 pub const AFFILIATE: &str = "Kobo";
 pub const APPLICATION_VERSION: &str = "4.38.23171";
 pub const DEFAULT_PLATFORM_ID: &str = "00000000-0000-0000-0000-000000000373";
-pub const DISPLAY_PROFILE: &str = "Android";
-pub const DEVICE_MODEL: &str = "Kobo Aura ONE";
+// pub const DISPLAY_PROFILE: &str = "Android";
+// pub const DEVICE_MODEL: &str = "Kobo Aura ONE";
 pub const DEVICE_OS: &str = "3.0.35+";
 pub const DEVICE_OS_VERSION: &str = "NA";
-pub const USER_AGENT: &str = "Mozilla/5.0 (Linux; U; Android 2.0; en-us;) AppleWebKit/538.1 (KHTML, like Gecko) Version/4.0 Mobile Safari/538.1 (Kobo Touch 0373/4.38.23171)";
+// pub const USER_AGENT: &str = "Mozilla/5.0 (Linux; U; Android 2.0; en-us;) AppleWebKit/538.1 (KHTML, like Gecko) Version/4.0 Mobile Safari/538.1 (Kobo Touch 0373/4.38.23171)";
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct User {
     pub email: Option<String>,
     pub device_id: String,
@@ -32,7 +33,7 @@ impl Default for User {
 }
 
 impl User {
-    pub fn set_user_info(&mut self, email: String, user_key: String, user_id: String) {
+    pub fn update_user_info(&mut self, email: String, user_key: String, user_id: String) {
         self.email = Some(email);
         self.user_key = Some(user_key);
         self.user_id = Some(user_id);

@@ -1,12 +1,18 @@
-use crate::{downloader::Token, error::Error};
+use crate::{
+    message::Message,
+    request::{authentication::AuthResponse, token::Token},
+};
 use http::header;
-use reqwest::{Request, Response};
+use iced::futures::channel::mpsc::UnboundedSender;
+use reqwest::{Client, Request, Response};
 use reqwest_middleware::{Middleware, Next};
 use std::sync::{Arc, RwLock};
 
 pub struct AuthRetryMiddleware {
     pub token: Arc<RwLock<Token>>,
     pub refresh_url: String,
+    pub client: Client,
+    pub on_refresh: UnboundedSender<Message>,
 }
 
 #[async_trait::async_trait]
@@ -18,29 +24,35 @@ impl Middleware for AuthRetryMiddleware {
         next: Next<'_>,
     ) -> reqwest_middleware::Result<Response> {
         let req_clone = req.try_clone();
+        let response = next.clone().run(req, extensions).await?;
 
-        let res = next.clone().run(req, extensions).await?;
-
-        if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             if let Some(mut retry_req) = req_clone {
-                let access_token = retry_req.headers().get(header::AUTHORIZATION).ok_or(
-                    reqwest_middleware::Error::middleware(Error::Error(
-                        "Authorization header not found".to_string(),
-                    )),
-                )?;
+                log::info!("Auth retry called");
+                let (refresh_post, access_token) = {
+                    let token = self.token.read().unwrap();
+                    (token.refresh_post(), token.access_token.clone())
+                };
 
-                let refresh_post = { self.token.read().unwrap().refresh_post() };
-
-                let response = refresh_post
-                    .refresh_token(access_token, &self.refresh_url)
-                    .await
-                    .map_err(|error| reqwest_middleware::Error::middleware(error))?;
+                let response: AuthResponse = self
+                    .client
+                    .post(&self.refresh_url)
+                    .bearer_auth(access_token)
+                    .json(&refresh_post)
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
 
                 {
                     let mut token = self.token.write().unwrap();
                     token.access_token = response.access_token;
                     token.refresh_token = response.refresh_token;
                 }
+
+                // The write lock is released, so the save observes the new token.
+                let _ = self.on_refresh.unbounded_send(Message::SaveSettings);
 
                 let bearer_token = {
                     self.token
@@ -52,13 +64,12 @@ impl Middleware for AuthRetryMiddleware {
 
                 retry_req
                     .headers_mut()
-                    .try_insert(header::AUTHORIZATION, bearer_token)
-                    .map_err(reqwest_middleware::Error::middleware)?;
+                    .insert(header::AUTHORIZATION, bearer_token);
 
                 return next.run(retry_req, extensions).await;
             }
         }
 
-        Ok(res)
+        Ok(response)
     }
 }

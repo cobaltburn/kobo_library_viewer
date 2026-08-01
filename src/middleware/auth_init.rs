@@ -1,4 +1,4 @@
-use crate::downloader::Token;
+use crate::request::token::Token;
 use reqwest_middleware::{RequestBuilder, RequestInitialiser};
 use std::sync::{Arc, RwLock};
 

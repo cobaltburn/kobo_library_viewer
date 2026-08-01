@@ -20,6 +20,9 @@ pub enum Error {
     StdIoError(#[from] std::io::Error),
 
     #[error(transparent)]
+    SerdeJsonError(#[from] serde_json::Error),
+
+    #[error(transparent)]
     InvalidHeaderValueError(#[from] http::header::InvalidHeaderValue),
 
     #[error("Error: {0:?}")]
@@ -41,6 +44,26 @@ impl From<String> for Error {
 impl Error {
     pub fn display<T: Clone + MaybeSend + 'static>(self) -> Task<T> {
         Task::future(display_error(self)).discard()
+    }
+}
+
+pub trait TaskResultExt<T> {
+    /// Continues with `f` on success, or shows the error in a dialog.
+    fn ok_or_display<M: Clone + MaybeSend + 'static>(
+        self,
+        f: impl Fn(T) -> Task<M> + MaybeSend + 'static,
+    ) -> Task<M>;
+}
+
+impl<T: MaybeSend + 'static> TaskResultExt<T> for Task<Result<T>> {
+    fn ok_or_display<M: Clone + MaybeSend + 'static>(
+        self,
+        f: impl Fn(T) -> Task<M> + MaybeSend + 'static,
+    ) -> Task<M> {
+        self.then(move |result| match result {
+            Ok(value) => f(value),
+            Err(error) => error.display(),
+        })
     }
 }
 

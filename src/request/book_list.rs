@@ -1,3 +1,4 @@
+use iced::advanced::image;
 use serde::{Deserialize, Serialize};
 
 /// A single element of the top-level JSON array.
@@ -147,6 +148,15 @@ pub struct BookMetadata {
     pub current_love_display_price: LoveDisplayPrice,
     pub is_eligible_for_kobo_love: bool,
     pub download_urls: Vec<DownloadUrl>,
+
+    #[serde(skip)]
+    pub cover_image: Option<image::Handle>,
+}
+
+impl From<LibrarySyncEntry> for BookMetadata {
+    fn from(value: LibrarySyncEntry) -> Self {
+        value.new_entitlement.book_metadata
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,12 +190,8 @@ pub struct AccessibilityDetails {
 pub struct Series {
     pub id: String,
     pub name: String,
-    /// Human-readable series position, e.g. `"10"`.
     pub number: String,
-    /// Numeric series position (as seen, this was always a whole number,
-    /// but `f64` is used since the field name implies float precision,
-    /// e.g. for volumes like "1.5").
-    pub number_float: f64,
+    pub number_float: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
