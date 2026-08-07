@@ -1,11 +1,12 @@
 use crate::request::authentication::AuthPost;
 use base64::{Engine, engine::general_purpose};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 pub const AFFILIATE: &str = "Kobo";
 pub const APPLICATION_VERSION: &str = "4.38.23171";
 pub const DEFAULT_PLATFORM_ID: &str = "00000000-0000-0000-0000-000000000373";
-// pub const DISPLAY_PROFILE: &str = "Android";
+pub const DISPLAY_PROFILE: &str = "Android";
 // pub const DEVICE_MODEL: &str = "Kobo Aura ONE";
 pub const DEVICE_OS: &str = "3.0.35+";
 pub const DEVICE_OS_VERSION: &str = "NA";
@@ -50,6 +51,13 @@ impl User {
             client_key,
             user_key: self.user_key.clone(),
         }
+    }
+
+    pub fn sha256_key(&self) -> Vec<u8> {
+        let user_id = self.user_id.as_deref().unwrap_or_default();
+        let mut hasher = Sha256::new();
+        hasher.update(format!("{}{}", self.device_id, user_id));
+        hasher.finalize()[16..].to_vec()
     }
 }
 

@@ -3,6 +3,7 @@ use url::Url;
 
 pub mod authentication;
 pub mod book_list;
+pub mod content_info;
 pub mod kobo_client;
 pub mod poll;
 pub mod resources;

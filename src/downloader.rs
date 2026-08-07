@@ -1,23 +1,23 @@
 use crate::{
     action::kobo,
-    error::{Result, TaskResultExt},
     message::Message,
     request::{
         AUTH, REFRESH, STORE_API, book_list::BookMetadata, kobo_client::KoboClient,
         resources::Resources,
     },
+    screen::Screen,
     settings::Settings,
 };
-use bytes::Bytes;
 use config::Config;
-use iced::{Task, futures::channel::mpsc, widget::image};
+use iced::{Task, futures::channel::mpsc};
 use std::{
+    collections::BTreeMap,
     env::home_dir,
     path::PathBuf,
     sync::{Arc, LazyLock, RwLock},
     time::Duration,
 };
-use tokio::{fs, time};
+use tokio::time;
 
 pub static CONFIG_FILE: LazyLock<PathBuf> = LazyLock::new(|| {
     home_dir()
@@ -30,8 +30,9 @@ pub static CONFIG_FILE: LazyLock<PathBuf> = LazyLock::new(|| {
 #[derive(Debug, Clone)]
 pub struct Downloader {
     pub client: KoboClient,
-    pub books: Vec<BookMetadata>,
-    pub activation: Option<(image::Handle, String)>,
+    pub books: BTreeMap<String, Vec<BookMetadata>>,
+    pub current_series: Option<String>,
+    pub screen: Screen,
 }
 
 impl Downloader {
@@ -66,8 +67,9 @@ impl Downloader {
                 poll_handle: Default::default(),
                 on_refresh,
             },
-            activation: Default::default(),
+            screen: Screen::Library,
             books: Default::default(),
+            current_series: Default::default(),
         };
 
         let task = Task::done(kobo::Action::Authenticate.into())
@@ -81,51 +83,5 @@ impl Downloader {
             }));
 
         (state, Task::batch([task, Task::stream(refreshes)]))
-    }
-
-    pub fn set_qr(&mut self, qr_code: Bytes, code: String) {
-        self.activation = Some((image::Handle::from_bytes(qr_code), code));
-    }
-
-    pub fn clear_activation(&mut self) {
-        self.activation = None;
-    }
-
-    pub fn set_books(&mut self, books: Vec<BookMetadata>) {
-        self.books = books;
-    }
-
-    pub fn set_book_cover(&mut self, id: String, image: Bytes) {
-        if let Some(book) = self.books.iter_mut().find(|e| e.cover_image_id == id) {
-            book.cover_image = Some(image::Handle::from_bytes(image))
-        }
-    }
-
-    pub fn get_book_covers(&self) -> Task<Message> {
-        let ids: Vec<_> = self
-            .books
-            .iter()
-            .map(|e| kobo::Action::GetBookCover(e.cover_image_id.clone()).into())
-            .collect();
-        Task::batch(ids)
-    }
-
-    pub fn save_settings(&self) -> Task<Result<()>> {
-        let auth_token = self
-            .client
-            .auth_token
-            .as_ref()
-            .map(|token| token.read().unwrap().clone());
-
-        let settings = Settings {
-            user: Some(self.client.user.clone()),
-            auth_token,
-        };
-
-        Task::future(async move {
-            let contents = serde_json::to_string_pretty(&settings)?;
-            fs::write(&*CONFIG_FILE, contents.as_str()).await?;
-            Ok(())
-        })
     }
 }

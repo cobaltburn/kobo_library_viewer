@@ -2,11 +2,13 @@ use crate::{
     error::TaskResultExt,
     message::Message,
     request::{
-        authentication::AuthResponse, kobo_client::KoboClient, poll::poll_activation,
-        resources::Resources,
+        authentication::AuthResponse, content_info::ContentKey, kobo_client::KoboClient,
+        poll::poll_activation, resources::Resources,
     },
 };
 use iced::{Task, task};
+use std::path::PathBuf;
+use tokio::fs;
 
 #[derive(Debug, Clone)]
 pub enum Action {
@@ -24,6 +26,23 @@ pub enum Action {
     DropPollHandle,
     GetBookCover(String),
     GetBookList,
+    RemoveKoboDrm {
+        temp_path: PathBuf,
+        save_path: PathBuf,
+        content_keys: Vec<ContentKey>,
+    },
+    MoveFile {
+        temp_path: PathBuf,
+        save_path: PathBuf,
+    },
+    DownloadBook {
+        title: String,
+        product_id: String,
+    },
+    DownloadRawEpub {
+        save_path: PathBuf,
+        product_id: String,
+    },
     UpdateUserInfo {
         email: String,
         user_key: String,
@@ -69,6 +88,35 @@ impl KoboClient {
             }
             Action::GetBookCover(url) => self.get_book_cover(url).ok_or_display(Task::done),
             Action::GetBookList => self.get_book_list().ok_or_display(Task::done),
+            Action::DownloadBook { title, product_id } => Task::future(select_save_file(title))
+                .and_then(move |save_path| {
+                    Task::done(
+                        Action::DownloadRawEpub {
+                            save_path,
+                            product_id: product_id.clone(),
+                        }
+                        .into(),
+                    )
+                }),
+            Action::RemoveKoboDrm {
+                temp_path,
+                save_path,
+                content_keys,
+            } => self
+                .remove_kobo_drm(temp_path, save_path, content_keys)
+                .ok_or_display(|_| Task::none()),
+            Action::DownloadRawEpub {
+                product_id,
+                save_path,
+            } => self
+                .download_raw_epub(product_id, save_path)
+                .ok_or_display(|m| Task::done(m)),
+            Action::MoveFile {
+                temp_path,
+                save_path,
+            } => Task::future(fs::rename(temp_path, save_path))
+                .map_err(|e| e.into())
+                .ok_or_display(|_| Task::none()),
         }
     }
 }
@@ -77,4 +125,14 @@ impl Into<Task<Message>> for Action {
     fn into(self) -> Task<Message> {
         Task::done(Message::KoboAction(self))
     }
+}
+
+pub async fn select_save_file(title: String) -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .set_title("save epub")
+        .set_file_name(format!("{title}.epub"))
+        .add_filter("epub", &["epub"])
+        .save_file()
+        .await
+        .map(|h| h.path().to_path_buf())
 }

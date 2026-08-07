@@ -25,6 +25,18 @@ pub enum Error {
     #[error(transparent)]
     InvalidHeaderValueError(#[from] http::header::InvalidHeaderValue),
 
+    #[error(transparent)]
+    InvalidLengthError(#[from] aes::cipher::InvalidLength),
+
+    #[error(transparent)]
+    BlockPaddingError(#[from] aes::cipher::block_padding::Error),
+
+    #[error(transparent)]
+    Base64DecodeError(#[from] base64::DecodeError),
+
+    #[error(transparent)]
+    ZipError(#[from] zip::result::ZipError),
+
     #[error("Error: {0:?}")]
     Error(String),
 }

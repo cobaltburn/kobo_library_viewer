@@ -23,6 +23,7 @@ pub struct Resources {
     pub device_auth: String,
     pub device_refresh: String,
     pub sign_in_page: String,
+    pub content_access_book: String,
 }
 
 impl Resources {
@@ -31,5 +32,9 @@ impl Resources {
             .replace("{ImageId}", &id)
             .replace("{Width}", "250")
             .replace("{Height}", "0")
+    }
+
+    pub fn content_access_book(&self, product_id: &str) -> String {
+        self.content_access_book.replace("{ProductId}", product_id)
     }
 }

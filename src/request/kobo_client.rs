@@ -8,23 +8,48 @@ use crate::{
         INITIALIZATION, STORE_API,
         authentication::AuthResponse,
         book_list::{BookMetadata, LibrarySyncEntry},
+        content_info::{ADOBE_DRM, ContentInfo, ContentKey, KDRM},
         resources::{KoboConfigurationResponse, Resources},
         token::Token,
     },
     user::{
-        AFFILIATE, APPLICATION_VERSION, DEFAULT_PLATFORM_ID, DEVICE_OS, DEVICE_OS_VERSION, User,
+        AFFILIATE, APPLICATION_VERSION, DEFAULT_PLATFORM_ID, DEVICE_OS, DEVICE_OS_VERSION,
+        DISPLAY_PROFILE, User,
     },
 };
+use aes::{
+    Aes128,
+    cipher::{
+        BlockModeDecrypt, KeyInit,
+        block_padding::{NoPadding, Pkcs7},
+    },
+};
+use base64::{Engine, engine::general_purpose};
 use bytes::Bytes;
-use iced::{Task, futures::channel::mpsc, task};
+use iced::{
+    Task,
+    futures::{channel::mpsc, future},
+    task,
+};
 use reqwest::Client;
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
+    env, fs,
+    io::{Read, Write},
     mem,
-    sync::{Arc, RwLock},
+    path::PathBuf,
+    sync::{Arc, LazyLock, RwLock},
 };
+use tokio::{fs::File, io::AsyncWriteExt};
+use tokio_stream::StreamExt;
 use url::Url;
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+const TOKEN_TYPE: &str = "Bearer";
+const SYNC_TOKEN_HEADER: &str = "x-kobo-synctoken";
+const SYNC_HEADER: &str = "x-kobo-sync";
+static TEMP_DIR: LazyLock<PathBuf> = LazyLock::new(env::temp_dir);
 
 #[derive(Debug, Clone)]
 pub struct KoboClient {
@@ -35,10 +60,6 @@ pub struct KoboClient {
     pub poll_handle: Option<task::Handle>,
     pub on_refresh: mpsc::UnboundedSender<Message>,
 }
-
-const TOKEN_TYPE: &str = "Bearer";
-const SYNC_TOKEN_HEADER: &str = "x-kobo-synctoken";
-const SYNC_HEADER: &str = "x-kobo-sync";
 
 impl KoboClient {
     pub fn authenticate(&self) -> Task<Result<AuthResponse>> {
@@ -58,11 +79,10 @@ impl KoboClient {
     }
 
     pub fn initialization(&self) -> Task<Result<Resources>> {
-        let url = STORE_API.join(INITIALIZATION).unwrap();
         let client = self.client_with_auth();
-        let request = self.client.get(url).build();
         Task::future(async move {
-            let response = client?.execute(request?).await?.error_for_status()?;
+            let url = STORE_API.join(INITIALIZATION).unwrap();
+            let response = client?.get(url).send().await?.error_for_status()?;
             let resources = response.json::<KoboConfigurationResponse>().await?;
             Ok(resources.resources)
         })
@@ -85,7 +105,6 @@ impl KoboClient {
         Task::future(async move {
             let response = client.execute(request?).await?.error_for_status()?;
             let html = response.text().await?;
-
             let poll = parse_poll_path(&html)?;
             let qr = parse_qr_path(&html)?;
             let code = parse_code(&html)?;
@@ -107,59 +126,164 @@ impl KoboClient {
 
     pub fn get_book_list(&self) -> Task<Result<Message>> {
         let client = self.client_with_auth();
-        let url = self.resources.library_sync.clone();
+        let url = Url::parse(&self.resources.library_sync);
         Task::future(async move {
-            let mut books: Vec<BookMetadata> = Vec::new();
-            let mut sync_token = None;
             let client = client?;
-            loop {
-                let mut builder = client.get(url.clone());
-                if let Some(sync_token) = sync_token {
-                    builder = builder.header(SYNC_TOKEN_HEADER, sync_token);
-                }
+            let url = url?;
+            let mut books: Vec<BookMetadata> = Vec::new();
+            let mut pending = Some(client.get(url.clone()).send().await?.error_for_status()?);
 
-                let mut response = client.execute(builder.build()?).await?.error_for_status()?;
-
+            while let Some(mut response) = pending.take() {
                 let headers = mem::take(response.headers_mut());
-                let content = response.json::<Vec<LibrarySyncEntry>>().await?;
-                let mut content = content
-                    .into_iter()
-                    .filter(|e| e.new_entitlement.book_entitlement.accessibility != "Preview")
-                    .map(From::from)
-                    .collect();
-                books.append(&mut content);
 
-                let sync_result = headers.get(SYNC_HEADER).and_then(|h| h.to_str().ok());
+                let next = headers
+                    .get(SYNC_HEADER)
+                    .is_some_and(|h| h.as_bytes() == b"continue")
+                    .then(|| {
+                        let mut builder = client.get(url.clone());
+                        if let Some(sync_token) = headers.get(SYNC_TOKEN_HEADER) {
+                            builder = builder.header(SYNC_TOKEN_HEADER, sync_token.clone());
+                        }
+                        builder.send()
+                    });
 
-                if sync_result.is_some_and(|e| e == "continue") {
-                    sync_token = headers.get(SYNC_TOKEN_HEADER).cloned();
-                } else {
-                    break;
+                let content = match next {
+                    Some(next) => {
+                        let (content, next) =
+                            future::join(response.json::<Vec<LibrarySyncEntry>>(), next).await;
+                        pending = Some(next?.error_for_status()?);
+                        content?
+                    }
+                    None => response.json::<Vec<LibrarySyncEntry>>().await?,
+                };
+
+                books.extend(
+                    content
+                        .into_iter()
+                        .filter(|e| e.new_entitlement.book_entitlement.accessibility != "Preview")
+                        .map(BookMetadata::from),
+                );
+            }
+
+            let mut series: BTreeMap<String, Vec<BookMetadata>> = BTreeMap::new();
+            for book in books {
+                match series.get_mut(&book.series.name) {
+                    Some(entry) => entry.push(book),
+                    None => {
+                        series.insert(book.series.name.clone(), vec![book]);
+                    }
                 }
             }
-            let mut series: HashMap<_, Vec<_>> =
-                books.into_iter().fold(HashMap::new(), |mut acc, b| {
-                    acc.entry(b.series.id.clone()).or_default().push(b);
-                    acc
-                });
             series
-                .iter_mut()
-                .for_each(|(_, e)| e.sort_unstable_by_key(|e| e.series.number_float));
-            let mut series: Vec<_> = series.into_iter().collect();
-            series.sort_unstable_by_key(|(_, e)| e.first().map(|e| e.series.name.clone()));
-            let books: Vec<_> = series.into_iter().flat_map(|(_, e)| e).collect();
+                .values_mut()
+                .for_each(|e| e.sort_unstable_by_key(|e| e.series.number_float));
 
-            Ok(Message::SetBooks(books))
+            Ok(Message::SetBooks(series))
         })
     }
 
     pub fn get_book_cover(&self, id: String) -> Task<Result<Message>> {
         let url = self.resources.image_url(&id);
-        let (client, request) = self.client.get(url).build_split();
+        let client = self.client.clone();
         Task::future(async move {
-            let response = client.execute(request?).await?.error_for_status()?;
+            let response = client.get(url).send().await?.error_for_status()?;
             let bytes = response.bytes().await?;
             Ok(Message::SetBookCover(id, bytes))
+        })
+    }
+
+    pub fn download_raw_epub(
+        &self,
+        product_id: String,
+        save_path: PathBuf,
+    ) -> Task<Result<Message>> {
+        let client = self.client_with_auth();
+        let url = self.resources.content_access_book(&product_id);
+        Task::future(async move {
+            let client = client?;
+            let mut content_info = client
+                .get(url)
+                .query(&[("DisplayProfile", DISPLAY_PROFILE)])
+                .send()
+                .await?
+                .error_for_status()?
+                .json::<ContentInfo>()
+                .await?;
+
+            let (drm_type, download_url) = content_info
+                .content_url()
+                .map(|c| (c.drm_type.clone(), c.download_url.clone()))
+                .ok_or_else(|| Error::Error("No valid download urls found".to_string()))?;
+            log::debug!("drm type: {drm_type}");
+
+            let mut stream = client
+                .get(download_url)
+                .send()
+                .await?
+                .error_for_status()?
+                .bytes_stream();
+
+            let temp_path = TEMP_DIR.join(product_id);
+            let mut file = File::create(&temp_path).await?;
+            while let Some(bytes) = stream.next().await {
+                file.write_all(&bytes?).await?;
+            }
+            file.flush().await?;
+
+            let action = match drm_type.as_str() {
+                ADOBE_DRM => kobo::Action::MoveFile {
+                    temp_path,
+                    save_path: save_path.with_extension("ade"),
+                },
+                KDRM => kobo::Action::RemoveKoboDrm {
+                    temp_path,
+                    save_path,
+                    content_keys: mem::take(&mut content_info.content_keys),
+                },
+                _ => kobo::Action::MoveFile {
+                    temp_path,
+                    save_path,
+                },
+            };
+
+            Ok(action.into())
+        })
+    }
+
+    pub fn remove_kobo_drm(
+        &self,
+        temp_path: PathBuf,
+        save_path: PathBuf,
+        content_keys: Vec<ContentKey>,
+    ) -> Task<Result<()>> {
+        let key = self.user.sha256_key();
+
+        Task::future(async move {
+            let mut archive = ZipArchive::new(std::fs::File::open(&temp_path)?)?;
+            let mut new_archive = ZipWriter::new(std::fs::File::create(save_path)?);
+            for i in 0..archive.len() {
+                let name = archive
+                    .name_for_index(i)
+                    .ok_or_else(|| Error::Error(format!("No name for zip entry {i}")))?
+                    .to_string();
+
+                match content_keys.iter().find(|e| e.name == name) {
+                    Some(c) => {
+                        let mut file = archive.by_index(i)?;
+                        let mut content = Vec::new();
+                        file.read_to_end(&mut content)?;
+                        let content = decrypt_content(&key, content, &c.value)?;
+
+                        new_archive.start_file(&name, SimpleFileOptions::default())?;
+                        new_archive.write_all(&content)?;
+                    }
+                    None => new_archive.raw_copy_file(archive.by_index_raw(i)?)?,
+                }
+            }
+            new_archive.finish()?.sync_all()?;
+            drop(archive);
+            fs::remove_file(temp_path)?;
+            Ok(())
         })
     }
 
@@ -180,6 +304,28 @@ impl KoboClient {
             .build();
         Ok(client)
     }
+}
+
+type Aes128EcbDec = ecb::Decryptor<Aes128>;
+
+pub fn decrypt_content(key: &[u8], mut content: Vec<u8>, content_key: &str) -> Result<Vec<u8>> {
+    let mut content_key = general_purpose::STANDARD.decode(content_key)?;
+
+    let decrypted_content_key =
+        Aes128EcbDec::new_from_slice(key)?.decrypt_padded::<NoPadding>(&mut content_key)?;
+
+    if content.is_empty() || content.len() % 16 != 0 {
+        return Err(Error::Error(format!(
+            "Encrypted content is not AES block aligned ({} bytes)",
+            content.len()
+        )));
+    }
+
+    let decrypted = Aes128EcbDec::new_from_slice(decrypted_content_key)?
+        .decrypt_padded::<Pkcs7>(&mut content)?
+        .to_vec();
+
+    Ok(decrypted)
 }
 
 impl KoboClient {

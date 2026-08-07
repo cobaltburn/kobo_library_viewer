@@ -12,6 +12,7 @@ mod request;
 mod screen;
 mod settings;
 mod user;
+mod widget;
 
 fn main() -> iced::Result {
     let filter = Targets::new()
