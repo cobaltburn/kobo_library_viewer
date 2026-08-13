@@ -37,6 +37,15 @@ pub enum Error {
     #[error(transparent)]
     ZipError(#[from] zip::result::ZipError),
 
+    #[error(transparent)]
+    QuickXmlError(#[from] quick_xml::errors::Error),
+
+    #[error(transparent)]
+    QuickXmlAttrError(#[from] quick_xml::events::attributes::AttrError),
+
+    #[error(transparent)]
+    Utf8Error(#[from] std::str::Utf8Error),
+
     #[error("Error: {0:?}")]
     Error(String),
 }

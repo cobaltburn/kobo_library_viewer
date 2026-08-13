@@ -44,24 +44,22 @@ pub struct BookMetadata {
     pub language: String,
     pub isbn: String,
     /// UUID referencing the primary genre; see also `categories`.
-    pub genre: String,
+    // pub genre: String,
     pub cover_image_id: String,
     pub cover_image_url: String,
-    pub work_id: String,
-    pub external_ids: Vec<serde_json::Value>,
-    pub contributor_roles: Vec<ContributorRole>,
-    pub contributors: Vec<String>,
-    pub entitlement_id: String,
+    // pub work_id: String,
+    // pub external_ids: Vec<serde_json::Value>,
+    // pub contributor_roles: Vec<ContributorRole>,
+    // pub contributors: Vec<String>,
+    // pub entitlement_id: String,
     pub title: String,
     // /// HTML description.
     // pub description: String,
-    pub categories: Vec<String>,
-    pub related_group_id: String,
+    // pub categories: Vec<String>,
     pub series: Series,
     pub locale: Locale,
     pub phonetic_pronunciations: PhoneticPronunciations,
-    pub download_urls: Vec<DownloadUrl>,
-
+    // pub download_urls: Vec<DownloadUrl>,
     #[serde(skip)]
     pub cover_image: Option<image::Handle>,
 }

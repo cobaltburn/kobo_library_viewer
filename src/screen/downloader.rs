@@ -15,26 +15,35 @@ impl Downloader {
             .padding(10)
             .into(),
             Screen::Library => {
-                let covers = Wrap::with_elements(self.books().map(|e| e.icon(250, 40)).collect())
+                let books = self
+                    .visible_books()
+                    .map(|book| book.icon(250, 40))
+                    .collect();
+
+                let covers = Wrap::with_elements(books)
                     .spacing(10)
                     .line_spacing(10)
-                    .align_items(Alignment::Center);
+                    .align_items(Alignment::Start);
                 scrollable(center(covers).padding(10))
                     .width(Length::Fill)
                     .into()
             }
         };
-        let series: Vec<_> = self.books.keys().collect();
 
         column![
             row![
                 button("Login").on_press(kobo::Action::Activate.into()),
                 space::horizontal(),
-                pick_list(series, self.current_series.as_ref(), |e| {
-                    Message::SeriesSelect(e.clone())
-                }),
+                pick_list(
+                    self.books.keys().collect::<Vec<_>>(),
+                    self.current_series.as_ref(),
+                    |e| Message::SeriesSelect(Some(e.clone()))
+                )
+                .placeholder("Select Series"),
+                button(text("X").center()).on_press(Message::SeriesSelect(None)),
                 button(text("\u{1F5D8}").center()).on_press(kobo::Action::GetBookList.into()),
             ]
+            .spacing(5)
             .padding(10),
             screen
         ]
