@@ -14,7 +14,6 @@ pub struct LibrarySyncEntry {
 #[serde(rename_all = "PascalCase")]
 pub struct NewEntitlement {
     pub book_entitlement: BookEntitlement,
-    // pub reading_state: ReadingState,
     pub book_metadata: BookMetadata,
 }
 
@@ -43,13 +42,10 @@ pub struct BookMetadata {
     pub publication_date: String,
     pub language: String,
     pub isbn: String,
-    /// UUID referencing the primary genre; see also `categories`.
-    // pub genre: String,
     pub cover_image_id: String,
     pub cover_image_url: String,
     // pub work_id: String,
     // pub external_ids: Vec<serde_json::Value>,
-    // pub contributor_roles: Vec<ContributorRole>,
     // pub contributors: Vec<String>,
     // pub entitlement_id: String,
     pub title: String,
@@ -88,12 +84,6 @@ pub struct Publisher {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-pub struct ContributorRole {
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
 pub struct Series {
     pub id: String,
     pub name: String,
@@ -118,14 +108,4 @@ pub struct PhoneticPronunciations {
     pub publisher_kana: String,
     pub series_kana: String,
     pub title_kana: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct DownloadUrl {
-    pub drm_type: String,
-    pub format: String,
-    pub url: String,
-    pub platform: String,
-    pub size: i64,
 }

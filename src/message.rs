@@ -30,17 +30,12 @@ impl Downloader {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::KoboAction(action) => self.client.perform(action),
-            Message::Chain(mut remaining) => {
-                let Some(message) = remaining.pop_front() else {
-                    return Task::none();
-                };
-
-                let task = self.update(message);
-                match remaining.is_empty() {
-                    true => task,
-                    false => task.chain(Task::done(Message::Chain(remaining))),
-                }
-            }
+            Message::Chain(mut remaining) => match remaining.pop_front() {
+                Some(message) => self
+                    .update(message)
+                    .chain(Task::done(Message::Chain(remaining))),
+                None => Task::none(),
+            },
             Message::ClearActivation => self.set_library().into(),
             Message::SeriesSelect(series) => self.set_current_series(series).into(),
             Message::SetBookCover(id, image) => self.set_book_cover(id, image).into(),

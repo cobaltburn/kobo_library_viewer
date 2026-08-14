@@ -41,9 +41,6 @@ pub enum Error {
     QuickXmlError(#[from] quick_xml::errors::Error),
 
     #[error(transparent)]
-    QuickXmlAttrError(#[from] quick_xml::events::attributes::AttrError),
-
-    #[error(transparent)]
     Utf8Error(#[from] std::str::Utf8Error),
 
     #[error("Error: {0:?}")]

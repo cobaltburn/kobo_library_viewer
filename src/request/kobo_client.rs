@@ -3,7 +3,10 @@ use crate::{
     error::{Error, Result},
     message::Message,
     middleware::{auth_init::AuthInit, auth_retry_middleware::AuthRetryMiddleware},
-    parse::html::{SignInPage, parse_sign_in_page},
+    parse::{
+        html::{SignInPage, parse_sign_in_page},
+        opf::bind_spine_toc,
+    },
     request::{
         INITIALIZATION, STORE_API,
         authentication::AuthResponse,
@@ -31,13 +34,12 @@ use iced::{
     futures::{channel::mpsc, future},
     task,
 };
-use quick_xml::{Reader, Writer, XmlVersion, events::Event};
 use reqwest::Client;
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
 use std::{
     collections::BTreeMap,
     env, fs,
-    io::{Cursor, Read, Write},
+    io::{Read, Write},
     mem,
     path::PathBuf,
     sync::{Arc, LazyLock, RwLock},
@@ -51,14 +53,6 @@ const TOKEN_TYPE: &str = "Bearer";
 const SYNC_TOKEN_HEADER: &str = "x-kobo-synctoken";
 const SYNC_HEADER: &str = "x-kobo-sync";
 static TEMP_DIR: LazyLock<PathBuf> = LazyLock::new(env::temp_dir);
-const ACTIVE_QUERY: &[(&str, &str)] = &[
-    ("pwspid", DEFAULT_PLATFORM_ID),
-    ("wsa", AFFILIATE),
-    ("pwsav", APPLICATION_VERSION),
-    ("pwsdm", DEFAULT_PLATFORM_ID),
-    ("pwspos", DEVICE_OS),
-    ("pwspov", DEVICE_OS_VERSION),
-];
 
 #[derive(Debug, Clone)]
 pub struct KoboClient {
@@ -101,8 +95,15 @@ impl KoboClient {
         let (client, request) = self
             .client
             .get(&self.resources.sign_in_page)
-            .query(&("pwsdid", self.user.device_id.as_str()))
-            .query(ACTIVE_QUERY)
+            .query(&[
+                ("pwsdid", self.user.device_id.as_str()),
+                ("pwspid", DEFAULT_PLATFORM_ID),
+                ("wsa", AFFILIATE),
+                ("pwsav", APPLICATION_VERSION),
+                ("pwsdm", DEFAULT_PLATFORM_ID),
+                ("pwspos", DEVICE_OS),
+                ("pwspov", DEVICE_OS_VERSION),
+            ])
             .build_split();
         Task::future(async move {
             let response = client.execute(request?).await?.error_for_status()?;
@@ -267,30 +268,27 @@ impl KoboClient {
                     .ok_or_else(|| Error::Error(format!("No name for zip entry {i}")))?
                     .to_string();
 
-                match content_keys.iter().find(|e| e.name == name) {
-                    Some(c) => {
-                        let mut file = archive.by_index(i)?;
-                        let mut content = Vec::new();
-                        file.read_to_end(&mut content)?;
-                        let content = decrypt_content(&key, content, &c.value)?;
+                let content_key = content_keys.iter().find(|e| e.name == name);
+                let is_package_document = name.ends_with(".opf");
 
-                        new_archive.start_file(&name, SimpleFileOptions::default())?;
-                        new_archive.write_all(&content)?;
-                    }
-                    None if name.ends_with("opf") => {
-                        let mut file = archive.by_index(i)?;
-                        let mut content = Vec::new();
-                        file.read_to_end(&mut content)?;
-
-                        if let Some(toc) = get_toc(&content)? {
-                            content = with_toc(&content, toc)?;
-                        }
-
-                        new_archive.start_file(&name, SimpleFileOptions::default())?;
-                        new_archive.write_all(&content)?;
-                    }
-                    None => new_archive.raw_copy_file(archive.by_index_raw(i)?)?,
+                // Entries we neither decrypt nor rewrite are copied still compressed.
+                if content_key.is_none() && !is_package_document {
+                    new_archive.raw_copy_file(archive.by_index_raw(i)?)?;
+                    continue;
                 }
+
+                let mut content = Vec::new();
+                archive.by_index(i)?.read_to_end(&mut content)?;
+
+                if let Some(c) = content_key {
+                    content = decrypt_content(&key, content, &c.value)?;
+                }
+                if is_package_document && let Some(bound) = bind_spine_toc(&content)? {
+                    content = bound;
+                }
+
+                new_archive.start_file(&name, SimpleFileOptions::default())?;
+                new_archive.write_all(&content)?;
             }
             new_archive.finish()?.sync_all()?;
             drop(archive);
@@ -340,62 +338,6 @@ pub fn decrypt_content(key: &[u8], mut content: Vec<u8>, content_key: &str) -> R
     Ok(decrypted)
 }
 
-const NCX_MEDIA_TYPE: &[u8] = b"application/x-dtbncx+xml";
-
-/// Find the `id` of the manifest item holding the NCX table of contents, which
-/// is what `<spine toc="...">` references.
-fn get_toc(content: &[u8]) -> Result<Option<String>> {
-    let mut reader = Reader::from_str(str::from_utf8(content)?);
-
-    loop {
-        let tag = match reader.read_event()? {
-            Event::Empty(tag) if tag.local_name().as_ref() == b"item" => tag,
-            Event::Eof => return Ok(None),
-            _ => continue,
-        };
-
-        let mut id = None;
-        let mut is_ncx = false;
-        for attribute in tag.attributes().flatten() {
-            match attribute.key.local_name().as_ref() {
-                b"id" => {
-                    id = Some(
-                        attribute
-                            .normalized_value(XmlVersion::Implicit1_0)?
-                            .into_owned(),
-                    );
-                }
-                b"media-type" => is_ncx = attribute.value.as_ref() == NCX_MEDIA_TYPE,
-                _ => (),
-            }
-        }
-
-        if is_ncx && id.is_some() {
-            return Ok(id);
-        }
-    }
-}
-
-pub fn with_toc(content: &[u8], toc: String) -> Result<Vec<u8>> {
-    let mut reader = Reader::from_str(str::from_utf8(content)?);
-    reader.config_mut().trim_text(true);
-    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
-
-    loop {
-        match reader.read_event()? {
-            Event::Start(tag) if tag.name().as_ref() == b"spine" => {
-                let mut tag = tag.into_owned();
-                tag.push_attribute(("toc", toc.as_str()));
-                writer.write_event(Event::Start(tag))?;
-            }
-            Event::Eof => break,
-            event => writer.write_event(event)?,
-        }
-    }
-
-    Ok(writer.into_inner().into_inner())
-}
-
 impl KoboClient {
     pub fn set_auth_token(&mut self, response: AuthResponse) {
         self.auth_token = Some(Arc::new(RwLock::new(Token {
@@ -418,49 +360,5 @@ impl KoboClient {
 
     pub fn drop_poll_handle(&mut self) {
         self.poll_handle = None;
-    }
-}
-
-#[cfg(test)]
-mod toc_tests {
-    use super::*;
-
-    const OPF: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid">
-  <metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">T</dc:title></metadata>
-  <manifest>
-    <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
-    <item id="ncx-toc" href="OEBPS/toc.ncx" media-type="application/x-dtbncx+xml"/>
-  </manifest>
-  <spine>
-    <itemref idref="cover"/>
-  </spine>
-</package>"#;
-
-    #[test]
-    fn finds_ncx_id() {
-        assert_eq!(get_toc(OPF.as_bytes()).unwrap().as_deref(), Some("ncx-toc"));
-    }
-
-    #[test]
-    fn none_when_absent() {
-        let opf = OPF.replace("application/x-dtbncx+xml", "application/xhtml+xml");
-        assert_eq!(get_toc(opf.as_bytes()).unwrap(), None);
-    }
-
-    #[test]
-    fn handles_start_end_form_and_prefixes() {
-        let opf = OPF.replace(
-            r#"<item id="ncx-toc" href="OEBPS/toc.ncx" media-type="application/x-dtbncx+xml"/>"#,
-            r#"<opf:item id="ncx-toc" media-type="application/x-dtbncx+xml" href="OEBPS/toc.ncx"></opf:item>"#,
-        );
-        assert_eq!(get_toc(opf.as_bytes()).unwrap().as_deref(), Some("ncx-toc"));
-    }
-
-    #[test]
-    fn writes_idref_into_spine() {
-        let out = with_toc(OPF.as_bytes(), "ncx-toc".to_string()).unwrap();
-        let out = String::from_utf8(out).unwrap();
-        assert!(out.contains(r#"<spine toc="ncx-toc">"#), "{out}");
     }
 }

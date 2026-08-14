@@ -6,7 +6,7 @@ use iced::{
 
 impl BookMetadata {
     pub fn icon(&self, width: u32, text_height: u32) -> Element<'_, Message> {
-        let cover = self.cover_image.as_ref().map(|h| widget::image(h));
+        let cover = self.cover_image.as_ref().map(widget::image);
         button(column![
             container(cover).padding(Padding::default().bottom(5)),
             center_x(text(&self.title))

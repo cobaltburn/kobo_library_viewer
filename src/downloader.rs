@@ -119,8 +119,7 @@ impl Downloader {
     pub fn get_book_covers(&self) -> Task<Message> {
         let ids: Vec<_> = self
             .books()
-            .map(|e| kobo::Action::GetBookCover(e.cover_image_id.clone()))
-            .map(Into::into)
+            .map(|e| kobo::Action::GetBookCover(e.cover_image_id.clone()).into())
             .collect();
 
         Task::batch(ids)
