@@ -24,6 +24,11 @@ pub struct Resources {
     pub device_refresh: String,
     pub sign_in_page: String,
     pub content_access_book: String,
+    pub remaining_book_series: String,
+    pub book: String,
+    pub library_book: String,
+    pub productsv2: String,
+    pub related_items: String,
 }
 
 impl Resources {

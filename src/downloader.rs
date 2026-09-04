@@ -2,10 +2,7 @@ use crate::{
     action::kobo,
     error::Result,
     message::Message,
-    request::{
-        AUTH, REFRESH, STORE_API, book_list::BookMetadata, kobo_client::KoboClient,
-        resources::Resources,
-    },
+    request::{AUTH, BookMetadata, KoboClient, REFRESH, Resources, STORE_API},
     screen::Screen,
     settings::Settings,
 };
@@ -93,7 +90,6 @@ impl Downloader {
         self.books = books;
     }
 
-    /// Books of the selected series, or every book when no series is selected.
     pub fn visible_books(&self) -> impl Iterator<Item = &BookMetadata> {
         let selected = self.current_series.as_deref();
         self.books

@@ -1,4 +1,4 @@
-use crate::request::authentication::AuthPost;
+use crate::request::AuthPost;
 use base64::{Engine, engine::general_purpose};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

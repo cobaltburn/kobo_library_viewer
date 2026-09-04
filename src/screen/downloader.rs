@@ -1,7 +1,7 @@
 use crate::{action::kobo, downloader::Downloader, message::Message, screen::Screen};
 use iced::{
     Alignment, Element, Length,
-    widget::{self, button, center, column, pick_list, row, scrollable, space, text},
+    widget::{self, button, center, column, pick_list, row, scrollable, text},
 };
 use iced_aw::Wrap;
 
@@ -33,13 +33,13 @@ impl Downloader {
         column![
             row![
                 button("Login").on_press(kobo::Action::Activate.into()),
-                space::horizontal(),
                 pick_list(
                     self.books.keys().collect::<Vec<_>>(),
                     self.current_series.as_ref(),
                     |e| Message::SeriesSelect(Some(e.clone()))
                 )
-                .placeholder("Select Series"),
+                .placeholder("Select Series")
+                .width(Length::Fill),
                 button(text("X").center()).on_press(Message::SeriesSelect(None)),
                 button(text("\u{1F5D8}").center()).on_press(kobo::Action::GetBookList.into()),
             ]

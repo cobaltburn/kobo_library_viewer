@@ -1,4 +1,4 @@
-pub mod downloader;
+mod downloader;
 
 use iced::widget::image;
 

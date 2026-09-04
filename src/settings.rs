@@ -1,4 +1,4 @@
-use crate::{request::token::Token, user::User};
+use crate::{request::Token, user::User};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

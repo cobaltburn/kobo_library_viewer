@@ -1,4 +1,4 @@
-use crate::{message::Message, request::book_list::BookMetadata};
+use crate::{message::Message, request::BookMetadata};
 use iced::{
     Element, Padding,
     widget::{self, button, center_x, column, container, text},

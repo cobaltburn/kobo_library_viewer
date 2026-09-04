@@ -1,6 +1,4 @@
-use crate::{
-    action::kobo, downloader::Downloader, error::TaskResultExt, request::book_list::BookMetadata,
-};
+use crate::{action::kobo, downloader::Downloader, error::TaskResultExt, request::BookMetadata};
 use bytes::Bytes;
 use iced::Task;
 use std::collections::{BTreeMap, VecDeque};
@@ -19,8 +17,6 @@ pub enum Message {
 }
 
 impl Message {
-    /// Runs each message in order, only starting one once the task spawned by
-    /// the previous one has run to completion.
     pub fn chain(messages: impl IntoIterator<Item = Message>) -> Task<Message> {
         Task::done(Message::Chain(messages.into_iter().collect()))
     }

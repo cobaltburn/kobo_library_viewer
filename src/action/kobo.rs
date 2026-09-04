@@ -1,10 +1,7 @@
 use crate::{
     error::TaskResultExt,
     message::Message,
-    request::{
-        authentication::AuthResponse, content_info::ContentKey, kobo_client::KoboClient,
-        poll::poll_activation, resources::Resources,
-    },
+    request::{AuthResponse, ContentKey, KoboClient, Resources, poll_activation},
 };
 use iced::{Task, task};
 use std::path::PathBuf;
@@ -104,7 +101,7 @@ impl KoboClient {
                 content_keys,
             } => self
                 .remove_kobo_drm(temp_path, save_path, content_keys)
-                .ok_or_display(|_| Task::none()),
+                .ok_or_display(Into::into),
             Action::DownloadRawEpub {
                 product_id,
                 save_path,

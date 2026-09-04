@@ -1,4 +1,4 @@
-use crate::request::token::Token;
+use crate::request::Token;
 use reqwest_middleware::{RequestBuilder, RequestInitialiser};
 use std::sync::{Arc, RwLock};
 

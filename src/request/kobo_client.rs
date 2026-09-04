@@ -2,18 +2,11 @@ use crate::{
     action::kobo,
     error::{Error, Result},
     message::Message,
-    middleware::{auth_init::AuthInit, auth_retry_middleware::AuthRetryMiddleware},
-    parse::{
-        html::{SignInPage, parse_sign_in_page},
-        opf::bind_spine_toc,
-    },
+    middleware::{AuthInit, AuthRetryMiddleware},
+    parse::{SignInPage, bind_spine_toc, parse_sign_in_page},
     request::{
-        INITIALIZATION, STORE_API,
-        authentication::AuthResponse,
-        book_list::{BookMetadata, LibrarySyncEntry},
-        content_info::{ADOBE_DRM, ContentInfo, ContentKey, KDRM},
-        resources::{KoboConfigurationResponse, Resources},
-        token::Token,
+        ADOBE_DRM, AuthResponse, BookMetadata, ContentInfo, ContentKey, INITIALIZATION, KDRM,
+        KoboConfigurationResponse, LibrarySyncEntry, Resources, STORE_API, token::Token,
     },
     user::{
         AFFILIATE, APPLICATION_VERSION, DEFAULT_PLATFORM_ID, DEVICE_OS, DEVICE_OS_VERSION,
@@ -161,8 +154,9 @@ impl KoboClient {
                 books.extend(
                     content
                         .into_iter()
-                        .filter(|e| e.new_entitlement.book_entitlement.accessibility != "Preview")
-                        .map(BookMetadata::from),
+                        .filter_map(|e| e.new_entitlement)
+                        .filter(|e| e.book_entitlement.accessibility != "Preview")
+                        .map(|e| e.book_metadata),
                 );
             }
 

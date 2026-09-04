@@ -1,1 +1,1 @@
-pub mod book_icon;
+mod book_icon;

@@ -7,7 +7,7 @@ use crate::action::kobo;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct LibrarySyncEntry {
-    pub new_entitlement: NewEntitlement,
+    pub new_entitlement: Option<NewEntitlement>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,12 +66,6 @@ impl BookMetadata {
             title: self.title.clone(),
             product_id: self.revision_id.clone(),
         }
-    }
-}
-
-impl From<LibrarySyncEntry> for BookMetadata {
-    fn from(value: LibrarySyncEntry) -> Self {
-        value.new_entitlement.book_metadata
     }
 }
 

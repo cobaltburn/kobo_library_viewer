@@ -1,13 +1,21 @@
 use std::sync::LazyLock;
 use url::Url;
 
-pub mod authentication;
-pub mod book_list;
-pub mod content_info;
-pub mod kobo_client;
-pub mod poll;
-pub mod resources;
-pub mod token;
+mod authentication;
+mod book_list;
+mod content_info;
+mod kobo_client;
+mod poll;
+mod resources;
+mod token;
+
+pub use authentication::*;
+pub use book_list::*;
+pub use content_info::*;
+pub use kobo_client::*;
+pub use poll::*;
+pub use resources::*;
+pub use token::*;
 
 pub static STORE_API: LazyLock<Url> =
     LazyLock::new(|| Url::parse("https://storeapi.kobo.com/").expect("Invalid url"));

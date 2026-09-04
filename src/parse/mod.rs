@@ -1,2 +1,5 @@
-pub mod html;
-pub mod opf;
+mod html;
+mod opf;
+
+pub use html::*;
+pub use opf::*;

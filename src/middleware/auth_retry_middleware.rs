@@ -1,6 +1,6 @@
 use crate::{
     message::Message,
-    request::{authentication::AuthResponse, token::Token},
+    request::{AuthResponse, Token},
 };
 use http::header;
 use iced::futures::channel::mpsc::UnboundedSender;
